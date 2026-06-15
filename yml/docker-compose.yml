@@ -1,0 +1,57 @@
+services:
+  # ----------------------------------------
+  # SERVICIO 1: RabbitMQ (Cola de Mensajes)
+  # ----------------------------------------
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: tickets_rabbitmq
+    ports:
+      - "5672:5672"   # Puerto principal para C# y Python
+      - "15672:15672" # Puerto web para el panel de control
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: unless-stopped
+
+  # ----------------------------------------
+  # SERVICIO 2: MongoDB (Base de Datos Temp)
+  # ----------------------------------------
+  mongodb:
+    image: mongo:7.0
+    container_name: tickets_mongodb
+    ports:
+      - "27017:27017" # Puerto principal para C# y Compass
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: secretpassword
+    volumes:
+      - mongodb_data:/data/db
+    restart: unless-stopped
+
+  # ----------------------------------------
+  # SERVICIO 3: MinIO (Almacenamiento de Audios)
+  # ----------------------------------------
+  minio:
+    image: minio/minio:latest
+    container_name: tickets_minio
+    ports:
+      - "9000:9000"   # Puerto de la API (Subida/Bajada)
+      - "9001:9001"   # Puerto de la Consola Visual
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: secretpassword
+      MINIO_API_CORS_ALLOW_ORIGIN: "*"
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+# ----------------------------------------
+# VOLÚMENES PERSISTENTES
+# ----------------------------------------
+volumes:
+  rabbitmq_data:
+  mongodb_data:
+  minio_data:

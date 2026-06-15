@@ -1,0 +1,21 @@
+# ---- C# / .NET ----
+[Bb]in/
+[Oo]bj/
+*.user
+appsettings.Development.json
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+env/
+.env
+
+# ---- SO y Editores ----
+.DS_Store
+.vscode/
+.idea/
+
+# ---- Visual Studio ----
+.vs/

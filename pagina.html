@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador AppWeb - Tickets Industriales</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.5/signalr.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f7f6; color: #333; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1, h2 { color: #2c3e50; }
+        .panel { border: 1px solid #ddd; padding: 15px; margin-bottom: 20px; border-radius: 5px; }
+        .btn { background-color: #3498db; color: white; border: none; padding: 10px 15px; cursor: pointer; border-radius: 4px; font-weight: bold; }
+        .btn:disabled { background-color: #bdc3c7; cursor: not-allowed; }
+        .btn:hover:not(:disabled) { background-color: #2980b9; }
+        #consola { background: #2c3e50; color: #ecf0f1; padding: 15px; border-radius: 5px; height: 300px; overflow-y: auto; font-family: monospace; }
+        .log-info { color: #3498db; }
+        .log-success { color: #2ecc71; }
+        .log-warning { color: #f1c40f; }
+        .log-signalr { color: #e74c3c; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Portal de Tickets (Simulación)</h1>
+
+    <div class="panel" id="panel-auth">
+        <h2>1. Identidad (OpenID Simulado)</h2>
+        <button class="btn" id="btnLogin" onclick="iniciarSesion()">Iniciar Sesión para obtener JWT</button>
+        <p><small>Estado: <span id="lblEstadoAuth" style="color: red;">Desconectado</span></small></p>
+    </div>
+
+    <div class="panel" id="panel-ticket" style="opacity: 0.5; pointer-events: none;">
+        <h2>2. Reportar Falla (Audio)</h2>
+        <input type="file" id="fileAudio" accept="audio/*" />
+        <button class="btn" id="btnProcesar" onclick="ejecutarFlujoCompleto()">Subir y Procesar Ticket</button>
+    </div>
+
+    <div class="panel">
+        <h2>3. Bitácora de Red (Escenario B)</h2>
+        <div id="consola"></div>
+    </div>
+</div>
+
+<script>
+    // Configuración base (Este puerto lo definiremos cuando creemos el ApiGateway en Visual Studio)
+    const API_BASE_URL = "http://localhost:5000"; 
+    
+    let tokenJWT = "";
+    let conexionSignalR = null;
+
+    // funciones de la web
+    function registrarLog(mensaje, tipo = "info") {
+        const consola = document.getElementById("consola");
+        const tiempo = new Date().toLocaleTimeString();
+        const clase = `log-${tipo}`;
+        consola.innerHTML += `<div><span style="color:#7f8c8d">[${tiempo}]</span> <span class="${clase}">${mensaje}</span></div>`;
+        consola.scrollTop = consola.scrollHeight;
+    }
+
+    // autenticación simulada (OpenID) y conexión a SignalR
+    async function iniciarSesion() {
+        registrarLog("Solicitando inicio de sesión (Simulación OpenID)...", "info");
+        try {
+            // Llamamos al endpoint falso de Login que crearemos en el Gateway
+            const respuesta = await fetch(`${API_BASE_URL}/api/auth/login`, { method: "POST" });
+            const datos = await respuesta.json();
+            
+            tokenJWT = datos.token;
+            registrarLog(`JWT Recibido. Usuario: ${datos.usuarioId}`, "success");
+            
+            document.getElementById("lblEstadoAuth").innerText = "Conectado";
+            document.getElementById("lblEstadoAuth").style.color = "green";
+            document.getElementById("btnLogin").disabled = true;
+
+            // Desbloqueamos el panel 2 para mandar el audio
+            const panelTicket = document.getElementById("panel-ticket");
+            panelTicket.style.opacity = "1";
+            panelTicket.style.pointerEvents = "auto";
+
+            // conexxion con el signalR despues de obtener el jwt para escuchar los eventos push para notificaciones
+            conectarSignalR();
+
+        } catch (error) {
+            registrarLog("Error al iniciar sesión: Asegúrate de que el ApiGateway esté corriendo.", "warning");
+        }
+    }
+
+    async function conectarSignalR() {
+        registrarLog("Abriendo túnel WebSocket (SignalR)...", "info");
+        
+        conexionSignalR = new signalR.HubConnectionBuilder()
+            .withUrl(`${API_BASE_URL}/hub-tickets`, { 
+                accessTokenFactory: () => tokenJWT // Inyectamos el JWT para autenticación en el Hub de SignalR
+            })
+            .build();
+
+        // ESCUCHAMOS LOS EVENTOS PUSH DEL SERVIDOR 
+        conexionSignalR.on("RecibirNotificacionTicket", (ticketId, estado, mensaje, payload) => {
+            registrarLog(`⚡ [SIGNALR PUSH] Ticket: ${ticketId}`, "signalr");
+            registrarLog(`⚡ [SIGNALR PUSH] Estado: ${estado} | Mensaje: ${mensaje}`, "signalr");
+            
+            if (payload) {
+                registrarLog(`⚡ [SIGNALR PUSH] Datos: ${JSON.stringify(payload)}`, "signalr");
+            }
+
+            // Habilitar de nuevo el botón para simular otro ticket
+            document.getElementById("btnProcesar").disabled = false;
+            document.getElementById("btnProcesar").innerText = "Subir y Procesar Ticket";
+        });
+
+        await conexionSignalR.start();
+        registrarLog("Túnel SignalR conectado y esperando notificaciones.", "success");
+    }
+
+    // flujo asincrono des sestama
+    async function ejecutarFlujoCompleto() {
+        const fileInput = document.getElementById("fileAudio");
+        if (fileInput.files.length === 0) {
+            alert("Por favor, selecciona un archivo de audio de prueba.");
+            return;
+        }
+
+        const archivo = fileInput.files[0];
+        const btn = document.getElementById("btnProcesar");
+        btn.disabled = true;
+        btn.innerText = "Procesando en segundo plano...";
+
+        try {
+            // A. Solicitar URL Prefirmada y UID (Petición HTTP Protegida)
+            registrarLog(`Solicitando permiso a MinIO para subir: ${archivo.name}`, "info");
+            const resUrl = await fetch(`${API_BASE_URL}/api/gateway/obtener-url-subida`, {
+                headers: { "Authorization": `Bearer ${tokenJWT}` }
+            });
+            const datosUrl = await resUrl.json();
+            registrarLog(`URL de MinIO obtenida. UID Asignado: ${datosUrl.uidArchivo}`, "success");
+
+            // B. Subir archivo a MinIO directamente desde el navegador
+            registrarLog(`Convirtiendo archivo a bytes crudos para evitar bloqueos...`, "info");
+
+            // Extraemos los bytes puros
+            const bytesCrudos = await archivo.arrayBuffer(); 
+
+            await fetch(datosUrl.urlPreFirmada, {
+                method: "PUT",
+                body: bytesCrudos // Enviamos los bytes, no el objeto File
+            });
+            registrarLog(`Archivo almacenado correctamente en MinIO.`, "success");
+
+            // C. Avisar al ApiGateway y recibir el HTTP 202 (Liberación)
+            registrarLog(`Avisando al Gateway para encolar el trabajo...`, "info");
+            const resProceso = await fetch(`${API_BASE_URL}/api/gateway/iniciar-procesamiento`, {
+                method: "POST",
+                headers: { 
+                    "Authorization": `Bearer ${tokenJWT}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ uidArchivo: datosUrl.uidArchivo })
+            });
+
+            if (resProceso.status === 202) {
+                const datosProceso = await resProceso.json();
+                registrarLog(`[HTTP 202 ACCEPTED] ${datosProceso.mensaje} (Ticket ID: ${datosProceso.ticketId})`, "success");
+                registrarLog(`El navegador ha sido liberado. Puedes minimizar la página. Esperando aviso del Orquestador por SignalR...`, "warning");
+            } else {
+                registrarLog(`Error HTTP: ${resProceso.status}`, "warning");
+            }
+
+        } catch (error) {
+            registrarLog(`Error en el flujo: ${error.message}`, "warning");
+            btn.disabled = false;
+            btn.innerText = " Subir y Procesar Ticket";
+        }
+    }
+</script>
+
+</body>
+</html>
